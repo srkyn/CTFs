@@ -1,0 +1,40 @@
+name: Check localhost bindings
+on:
+  push:
+    branches: [qa/localhost-bindings]
+permissions:
+  contents: read
+jobs:
+  localhost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dir: Web/ImgShare
+            service: imgshare
+            port: 8080
+          - dir: Web/md2pdf
+            service: frontend
+            port: 5000
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Compose configuration and homepage
+        env:
+          WEB_SERVICE: ${{ matrix.service }}
+          WEB_PORT: ${{ matrix.port }}
+        run: |
+          docker compose config --format json | jq -e --arg s "$WEB_SERVICE" --argjson p "$WEB_PORT" '
+            [.services[] | .ports[]?] as $ports |
+            ($ports | length == 1) and
+            (.services[$s].ports[0] | .host_ip == "127.0.0.1" and (.published|tostring) == "8080" and .target == $p)'
+          trap 'docker compose down --volumes --remove-orphans' EXIT
+          docker compose up --build --detach
+          test "$(docker compose port "$WEB_SERVICE" "$WEB_PORT")" = "127.0.0.1:8080"
+          curl --noproxy '*' --retry 15 --retry-connrefused --retry-delay 2 --max-time 5 --fail --silent --show-error -o /dev/null -w 'localhost HTTP %{http_code}\n' http://localhost:8080/
