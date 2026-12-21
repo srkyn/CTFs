@@ -14,11 +14,12 @@ jobs:
           persist-credentials: false
       - working-directory: Web/ImgShare
         run: |
-          container=$(docker compose run --build --detach imgshare)
+          docker compose build imgshare
+          container=$(docker compose run --no-deps --detach imgshare)
           trap 'docker rm -f "$container" >/dev/null' EXIT
           for attempt in {1..12}; do
             state=$(docker inspect --format '{{.State.Status}}' "$container")
-            test "$state" != exited || break
+            if [ "$state" = exited ]; then break; fi
             sleep 2
           done
           docker inspect --format 'status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$container"
