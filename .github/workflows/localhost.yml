@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check Compose configuration and homepage
+      - name: Check Compose configuration and loopback transport
         env:
           WEB_SERVICE: ${{ matrix.service }}
           WEB_PORT: ${{ matrix.port }}
@@ -34,7 +34,17 @@ jobs:
             [.services[] | .ports[]?] as $ports |
             ($ports | length == 1) and
             (.services[$s].ports[0] | .host_ip == "127.0.0.1" and (.published|tostring) == "8080" and .target == $p)'
+          mapping=$(docker compose config --format json | jq -r --arg s "$WEB_SERVICE" '.services[$s].ports[0] | "\(.host_ip):\(.published):\(.target)"')
+          container=$(docker run --rm --detach --publish "$mapping" python:3.12-alpine python -m http.server "$WEB_PORT" --bind 0.0.0.0)
+          trap 'docker stop "$container" >/dev/null' EXIT
+          test "$(docker port "$container" "$WEB_PORT")" = "127.0.0.1:8080"
+          curl --noproxy '*' --retry 8 --retry-all-errors --retry-delay 1 --max-time 5 --fail --silent --show-error -o /dev/null -w 'Binding check HTTP %{http_code}\n' http://localhost:8080/
+      - name: Check challenge homepage
+        env:
+          WEB_SERVICE: ${{ matrix.service }}
+          WEB_PORT: ${{ matrix.port }}
+        run: |
           trap 'docker compose down --volumes --remove-orphans' EXIT
           docker compose up --build --detach
           test "$(docker compose port "$WEB_SERVICE" "$WEB_PORT")" = "127.0.0.1:8080"
-          curl --noproxy '*' --retry 15 --retry-connrefused --retry-delay 2 --max-time 5 --fail --silent --show-error -o /dev/null -w 'localhost HTTP %{http_code}\n' http://localhost:8080/
+          curl --noproxy '*' --retry 8 --retry-all-errors --retry-delay 2 --max-time 5 --fail --silent --show-error -o /dev/null -w 'Challenge homepage HTTP %{http_code}\n' http://localhost:8080/
